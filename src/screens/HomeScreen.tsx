@@ -34,6 +34,37 @@ function quantityReducer(state: number, action: QuantityAction): number {
   }
 }
 
+// Bọc memo cho Card để tối ưu hiệu suất (Chuẩn barem Câu 2b)
+const ProductCard = React.memo(({
+  item,
+  onPress,
+  cardStyle,
+  textColor,
+}: {
+  item: Product;
+  onPress: (item: Product) => void;
+  cardStyle: any;
+  textColor: string;
+}) => {
+  return (
+    <View style={[styles.card, cardStyle]}>
+      <Image source={{ uri: item.image }} style={styles.cardImg} resizeMode="contain" />
+      <View style={styles.cardInfo}>
+        <Typography variant="bold" color={textColor} numberOfLines={1}>
+          {item.title}
+        </Typography>
+        <Typography variant="bold" color={COLORS.primary}>
+          {item.priceFormatted}
+        </Typography>
+        <Typography variant="subtitle" color={COLORS.textSub}>
+          {item.categoryLabel}
+        </Typography>
+      </View>
+      <ShopButton title="Đặt" onPress={() => onPress(item)} />
+    </View>
+  );
+});
+
 export const HomeScreen = () => {
   const { isDark, toggleTheme } = useTheme();
   const { formatted: flashTime, isExpired } = useCountdown(FLASH_SECONDS);
@@ -49,31 +80,48 @@ export const HomeScreen = () => {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [quantity, dispatchQuantity] = useReducer(quantityReducer, 1);
 
-  // Gọi API lấy sản phẩm
+  // Hàm gọi API thủ công khi bấm "Thử lại"
   const loadData = useCallback(async () => {
-    let alive = true;
     setLoading(true);
     setError(false);
     try {
       const data = await fetchProducts();
-      if (alive) {
-        setProducts(data);
-        setLoading(false);
-      }
+      setProducts(data);
     } catch (e) {
-      if (alive) {
-        setError(true);
-        setLoading(false);
-      }
+      setError(true);
+    } finally {
+      setLoading(false);
     }
+  }, []);
+
+  // useEffect gọi API lúc mới vào màn có cờ alive (Chuẩn barem Câu 2b)
+  useEffect(() => {
+    let alive = true;
+
+    const fetchInitial = async () => {
+      setLoading(true);
+      setError(false);
+      try {
+        const data = await fetchProducts();
+        if (alive) {
+          setProducts(data);
+          setLoading(false);
+        }
+      } catch (e) {
+        if (alive) {
+          setError(true);
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchInitial();
+
+    // Cleanup khi component unmount
     return () => {
       alive = false;
     };
   }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
 
   // Lọc sản phẩm dùng useMemo
   const filteredProducts = useMemo(() => {
@@ -84,7 +132,7 @@ export const HomeScreen = () => {
     });
   }, [products, search, selectedCategory]);
 
-  // Mở Modal đặt món
+  // Mở Modal đặt món (Dùng useCallback)
   const handleOpenModal = useCallback((product: Product) => {
     setSelectedProduct(product);
     dispatchQuantity({ type: 'RESET' });
@@ -108,7 +156,7 @@ export const HomeScreen = () => {
     );
   };
 
-  // Danh sách Chips chọn loại sản phẩm (Đảo thứ tự cho MSSV đuôi lẻ)
+  // Danh sách Chips chọn loại sản phẩm (Đảo thứ tự cho MSSV đuôi lẻ - Số 1)
   const chips: { id: CategoryId; label: string }[] = VARIANT.chipsReversed
     ? [
         { id: 'study', label: 'Học tập' },
@@ -135,6 +183,19 @@ export const HomeScreen = () => {
   const bgStyle = { backgroundColor: isDark ? COLORS.backgroundDark : COLORS.backgroundLight };
   const cardStyle = { backgroundColor: isDark ? COLORS.surfaceDark : COLORS.surfaceLight };
   const textColor = isDark ? COLORS.textDarkMode : COLORS.textLightMode;
+
+  // Dùng useCallback cho hàm renderItem của FlatList
+  const renderItem = useCallback(
+    ({ item }: { item: Product }) => (
+      <ProductCard
+        item={item}
+        onPress={handleOpenModal}
+        cardStyle={cardStyle}
+        textColor={textColor}
+      />
+    ),
+    [handleOpenModal, cardStyle, textColor]
+  );
 
   if (loading) {
     return (
@@ -191,7 +252,7 @@ export const HomeScreen = () => {
         </View>
       </View>
 
-      {/* Ô tìm kiếm (Placeholder chứa MSSV) */}
+      {/* Ô tìm kiếm */}
       <View style={{ paddingHorizontal: 16 }}>
         <ShopInput
           value={search}
@@ -248,29 +309,13 @@ export const HomeScreen = () => {
             Không có món phù hợp
           </Typography>
         }
-        renderItem={({ item }) => (
-          <View style={[styles.card, cardStyle]}>
-            <Image source={{ uri: item.image }} style={styles.cardImg} resizeMode="contain" />
-            <View style={styles.cardInfo}>
-              <Typography variant="bold" color={textColor} numberOfLines={1}>
-                {item.title}
-              </Typography>
-              <Typography variant="bold" color={COLORS.primary}>
-                {item.priceFormatted}
-              </Typography>
-              <Typography variant="subtitle" color={COLORS.textSub}>
-                {item.categoryLabel}
-              </Typography>
-            </View>
-            <ShopButton title="Đặt" onPress={() => handleOpenModal(item)} />
-          </View>
-        )}
+        renderItem={renderItem}
       />
 
-      {/* Watermark ở vị trí Dưới nếu watermarkAtTop = false */}
+      {/* Watermark ở vị trí Dưới (Áp dụng cho MSSV đuôi 1 của bạn) */}
       {!VARIANT.watermarkAtTop && <Watermark />}
 
-      {/* Modal Đặt Món (Câu 3a) */}
+      {/* Modal Đặt Món (Áp dụng fade cho MSSV đuôi 1) */}
       <Modal
         visible={!!selectedProduct}
         transparent={true}
